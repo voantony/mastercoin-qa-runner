@@ -32,6 +32,12 @@ on:
         default: false
         type: boolean
 
+      with_regtest:
+        description: "Start an isolated local Bitcoin Core regtest node (always on for mastercoin-bitvm)"
+        required: false
+        default: false
+        type: boolean
+
 permissions:
   contents: read
 
@@ -64,6 +70,36 @@ jobs:
             exit 1
           fi
 
+      - name: Start isolated Bitcoin Core regtest node
+        if: inputs.with_regtest || inputs.crate == 'mastercoin-bitvm'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/bitcoin-core /tmp/bitvm-regtest
+          cd /tmp/bitcoin-core
+          curl -fsSL --retry 3 -o bitcoin.tar.gz https://bitcoincore.org/bin/bitcoin-core-24.1/bitcoin-24.1-x86_64-linux-gnu.tar.gz
+          echo "c112af3d19cca7f5b5f942708ca4d522110d8e1dc1c0f8d3077f531c94e5f00f  bitcoin.tar.gz" | sha256sum -c -
+          tar -xzf bitcoin.tar.gz bitcoin-24.1/bin/bitcoind bitcoin-24.1/bin/bitcoin-cli
+          BIN=/tmp/bitcoin-core/bitcoin-24.1/bin
+          "$BIN/bitcoind" -regtest -datadir=/tmp/bitvm-regtest -daemon -server=1 \
+            -listen=0 -connect=0 -dnsseed=0 -discover=0 -listenonion=0 \
+            -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 -fallbackfee=0.0002
+          ready=0
+          for _ in $(seq 1 60); do
+            if "$BIN/bitcoin-cli" -regtest -datadir=/tmp/bitvm-regtest getblockchaininfo >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            tail -n 50 /tmp/bitvm-regtest/regtest/debug.log || true
+            exit 1
+          fi
+          "$BIN/bitcoin-cli" -regtest -datadir=/tmp/bitvm-regtest createwallet bitvm >/dev/null
+          ADDR="$("$BIN/bitcoin-cli" -regtest -datadir=/tmp/bitvm-regtest -rpcwallet=bitvm getnewaddress)"
+          "$BIN/bitcoin-cli" -regtest -datadir=/tmp/bitvm-regtest -rpcwallet=bitvm generatetoaddress 101 "$ADDR" >/dev/null
+
       - name: Run delegated QA test suite
         shell: bash
         env:
@@ -93,6 +129,12 @@ jobs:
           echo "rustc: ${RUSTC_V}" | tee -a ../bundle/suite.log
           echo "cargo: ${CARGO_V}" | tee -a ../bundle/suite.log
           echo "host:  ${UNAME_V}" | tee -a ../bundle/suite.log
+          if [ -x /tmp/bitcoin-core/bitcoin-24.1/bin/bitcoind ]; then
+            { /tmp/bitcoin-core/bitcoin-24.1/bin/bitcoind -version | sed -n 1p; } | tee -a ../bundle/suite.log
+            CHAIN="$(/tmp/bitcoin-core/bitcoin-24.1/bin/bitcoin-cli -regtest -datadir=/tmp/bitvm-regtest getblockchaininfo | python3 -c 'import json,sys; print(json.load(sys.stdin)["chain"])')"
+            echo "node chain: $CHAIN" | tee -a ../bundle/suite.log
+            [ "$CHAIN" = "regtest" ]
+          fi
           echo "=== COMMAND ===" | tee -a ../bundle/suite.log
           echo "${CMD}" | tee -a ../bundle/suite.log
           echo "=== OUTPUT ===" | tee -a ../bundle/suite.log
@@ -112,6 +154,13 @@ jobs:
             bash -c "${IGNORED_CMD}" 2>&1 | tee -a ../bundle/suite.log
             IGNORED_RC=${PIPESTATUS[0]}
             set -e
+          fi
+
+          if [ "$CRATE" = "mastercoin-bitvm" ] && [ "$RUN_IGNORED" = "true" ] && [ -z "$EXTRA_ARGS" ]; then
+            if ! awk '/=== IGNORED COMMAND ===/{f=1} f' ../bundle/suite.log | grep -Eq '^test regtest_branch_table_and_optimistic_dispute .*ok$'; then
+              echo "ERROR: required BitVM regtest test did not report a pass" | tee -a ../bundle/suite.log
+              IGNORED_RC=1
+            fi
           fi
 
           cd ../bundle
@@ -156,3 +205,9 @@ jobs:
           name: qa-bundle-pr${{ inputs.pr_number }}-${{ inputs.head_sha }}
           path: bundle/
           retention-days: 14
+
+      - name: Stop isolated Bitcoin Core regtest node
+        if: always() && (inputs.with_regtest || inputs.crate == 'mastercoin-bitvm')
+        shell: bash
+        run: |
+          /tmp/bitcoin-core/bitcoin-24.1/bin/bitcoin-cli -regtest -datadir=/tmp/bitvm-regtest stop || true
