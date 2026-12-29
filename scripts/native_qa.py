@@ -62,26 +62,19 @@ try:
  actual=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
  assert actual==sha,(actual,sha)
  write(f"Exact head SHA: {sha}\n")
- if pr==1062:
-  if sha!="f735ffca99e9603fd7d6d109c42fdaf775cfebc6":raise RuntimeError("unexpected head for #1062")
+ if pr==1061:
+  if sha!="01a83545b82d3e12a55ce634f5d265d9076dc392":raise RuntimeError("unexpected head for #1061")
   if native():
    run("git status --porcelain --untracked-files=no",False)
    run("./src/omnicored -version | head -n 1",False)
-   run("sha256sum ./src/omnicored ./src/omnicore-cli",False)
-   for t in ["omni_getcoin_undo.py","omni_getcoin_txindex.py","omni_reorg.py","omni_peg_reorg.py","omni_snapshot.py","omni_fast_sync_snapshot.py"]:
-    name=t[:-3]
-    d="/tmp/qa-1062-"+name
+   for t in ["omni_freeze_class_b.py","omni_freeze_class_b_signet.py"]:
     before=len(log.read_text(errors="replace"))
-    rc=run(f"python3 -u test/functional/{t} --tmpdir={d}")
+    rc=run(f"python3 -u test/functional/{t} --tmpdir=/tmp/qa-1061-{t[:-3]}")
     fun=log.read_text(errors="replace")[before:]
     if rc==0 and ("Tests successful" not in fun or re.search(r"Test Skipped",fun,re.I)):
-     counts_skipped=bool(re.search(r"Test Skipped",fun,re.I))
-     write(f"\n{t} did not report successful completion.\n")
-     if counts_skipped:
-      results[-1]["skipped"]=True
-     results.append(dict(command="verify "+t,exit_code=1,test=False))
-   final=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
-   if final!=sha:
+     write(f"\nFunctional test {t} did not report successful completion.\n")
+     results.append(dict(command=f"verify functional test {t}",exit_code=1,test=False))
+   if subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()!=sha or subprocess.check_output(["git","status","--porcelain","--untracked-files=no"],cwd=repo,text=True).strip():
     results.append(dict(command="verify unchanged exact head",exit_code=1,test=False))
  elif pr==1029:
   cargo_tests("mastercoin-indexer")
