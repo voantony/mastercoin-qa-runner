@@ -1,0 +1,158 @@
+name: Delegated QA Suite Runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number in mastercoin-MSC/mastercoin-core"
+        required: true
+        type: string
+      head_sha:
+        description: "Exact 40-char head commit SHA to verify and test"
+        required: true
+        type: string
+      crate:
+        description: "Rust crate name (-p <crate>)"
+        required: true
+        default: "mastercoin-swap"
+        type: string
+      profile:
+        description: "Cargo profile (release or debug)"
+        required: false
+        default: "release"
+        type: string
+      extra_args:
+        description: "Extra args appended to cargo test (e.g. --test safety_receipt_e2e)"
+        required: false
+        default: ""
+        type: string
+      run_ignored:
+        description: "Also run #[ignore] tests (-- --ignored --nocapture)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  run-qa-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Checkout exact commit SHA
+        shell: bash
+        env:
+          PR_NUM: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p target-repo
+          cd target-repo
+          git init -q
+          git remote add origin https://github.com/mastercoin-MSC/mastercoin-core.git
+          git fetch --depth 1 origin "refs/pull/${PR_NUM}/head" || git fetch --depth 1 origin "${HEAD_SHA}"
+          git checkout --detach "${HEAD_SHA}"
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Requested SHA: ${HEAD_SHA}"
+          echo "Actual SHA:    ${ACTUAL_SHA}"
+          if [ "${ACTUAL_SHA}" != "${HEAD_SHA}" ]; then
+            echo "ERROR: HEAD SHA mismatch!" >&2
+            exit 1
+          fi
+
+      - name: Run delegated QA test suite
+        shell: bash
+        env:
+          PR_NUM: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          CRATE: ${{ inputs.crate }}
+          PROFILE: ${{ inputs.profile }}
+          EXTRA_ARGS: ${{ inputs.extra_args }}
+          RUN_IGNORED: ${{ inputs.run_ignored }}
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_TERM_COLOR: "never"
+        run: |
+          set -euo pipefail
+          mkdir -p bundle
+          RUSTC_V="$(rustc --version)"
+          CARGO_V="$(cargo --version)"
+          UNAME_V="$(uname -srm)"
+          cd target-repo
+
+          PROF_FLAG=""
+          if [ "${PROFILE}" = "release" ]; then
+            PROF_FLAG="--release"
+          fi
+
+          CMD="CARGO_PROFILE_RELEASE_LTO=off cargo test ${PROF_FLAG} --locked --manifest-path rust/Cargo.toml -p ${CRATE} ${EXTRA_ARGS}"
+          echo "=== TOOLCHAIN ===" | tee ../bundle/suite.log
+          echo "rustc: ${RUSTC_V}" | tee -a ../bundle/suite.log
+          echo "cargo: ${CARGO_V}" | tee -a ../bundle/suite.log
+          echo "host:  ${UNAME_V}" | tee -a ../bundle/suite.log
+          echo "=== COMMAND ===" | tee -a ../bundle/suite.log
+          echo "${CMD}" | tee -a ../bundle/suite.log
+          echo "=== OUTPUT ===" | tee -a ../bundle/suite.log
+
+          set +e
+          bash -c "${CMD}" 2>&1 | tee -a ../bundle/suite.log
+          MAIN_RC=${PIPESTATUS[0]}
+          set -e
+
+          IGNORED_RC=0
+          IGNORED_CMD=""
+          if [ "${RUN_IGNORED}" = "true" ]; then
+            IGNORED_CMD="CARGO_PROFILE_RELEASE_LTO=off cargo test ${PROF_FLAG} --locked --manifest-path rust/Cargo.toml -p ${CRATE} ${EXTRA_ARGS} -- --ignored --nocapture"
+            echo "=== IGNORED COMMAND ===" | tee -a ../bundle/suite.log
+            echo "${IGNORED_CMD}" | tee -a ../bundle/suite.log
+            set +e
+            bash -c "${IGNORED_CMD}" 2>&1 | tee -a ../bundle/suite.log
+            IGNORED_RC=${PIPESTATUS[0]}
+            set -e
+          fi
+
+          cd ../bundle
+          python3 - <<'PY' "${PR_NUM}" "${HEAD_SHA}" "${RUSTC_V}" "${CARGO_V}" "${UNAME_V}" "${CMD}" "${IGNORED_CMD}" "${MAIN_RC}" "${IGNORED_RC}"
+          import hashlib, json, os, re, sys
+          pr, sha, rustc_v, cargo_v, uname_v, cmd, icmd, mrc, irc = sys.argv[1:10]
+          log_bytes = open("suite.log", "rb").read()
+          log_text = log_bytes.decode("utf-8", errors="replace")
+          passed = failed = ignored = 0
+          for m in re.finditer(r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;", log_text):
+            passed += int(m.group(1))
+            failed += int(m.group(2))
+            ignored += int(m.group(3))
+          manifest = {
+            "actions_run_url": f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+            "commands": [c for c in [cmd, icmd] if c],
+            "counts": {"failed": failed, "ignored": ignored, "passed": passed},
+            "exit_codes": {"ignored": int(irc), "main": int(mrc)},
+            "head_sha": sha,
+            "log_sha256": hashlib.sha256(log_bytes).hexdigest(),
+            "pr": int(pr),
+            "repo": "mastercoin-MSC/mastercoin-core",
+            "toolchain": {"cargo": cargo_v, "host": uname_v, "rustc": rustc_v},
+          }
+          with open("manifest.json", "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2, sort_keys=True)
+            f.write("\n")
+          print("=== DETERMINISTIC MANIFEST ===")
+          print(json.dumps(manifest, indent=2, sort_keys=True))
+          PY
+
+          sha256sum manifest.json suite.log > SHA256SUMS
+          if [ "${MAIN_RC}" -ne 0 ] || [ "${IGNORED_RC}" -ne 0 ]; then
+            echo "Suite failed: MAIN_RC=${MAIN_RC} IGNORED_RC=${IGNORED_RC}" >&2
+            exit 1
+          fi
+
+      - name: Upload deterministic QA bundle artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-bundle-pr${{ inputs.pr_number }}-${{ inputs.head_sha }}
+          path: bundle/
+          retention-days: 14
