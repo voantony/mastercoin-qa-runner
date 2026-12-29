@@ -100,6 +100,12 @@ jobs:
           ADDR="$("$BIN/bitcoin-cli" -regtest -datadir=/tmp/bitvm-regtest -rpcwallet=bitvm getnewaddress)"
           "$BIN/bitcoin-cli" -regtest -datadir=/tmp/bitvm-regtest -rpcwallet=bitvm generatetoaddress 101 "$ADDR" >/dev/null
 
+      - name: Install Foundry for swap Anvil rehearsal
+        if: inputs.crate == 'mastercoin-swap' && inputs.pr_number == '1031'
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
+        with:
+          version: stable
+
       - name: Run delegated QA test suite
         shell: bash
         env:
@@ -134,6 +140,9 @@ jobs:
             CHAIN="$(/tmp/bitcoin-core/bitcoin-24.1/bin/bitcoin-cli -regtest -datadir=/tmp/bitvm-regtest getblockchaininfo | python3 -c 'import json,sys; print(json.load(sys.stdin)["chain"])')"
             echo "node chain: $CHAIN" | tee -a ../bundle/suite.log
             [ "$CHAIN" = "regtest" ]
+          fi
+          if [ "$CRATE" = "mastercoin-swap" ] && [ "$PR_NUM" = "1031" ]; then
+            { anvil --version; forge --version; } | tee -a ../bundle/suite.log
           fi
           echo "=== COMMAND ===" | tee -a ../bundle/suite.log
           echo "${CMD}" | tee -a ../bundle/suite.log
