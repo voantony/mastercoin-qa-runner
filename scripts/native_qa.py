@@ -41,7 +41,7 @@ def native(qt=False):
   p.write_text(s.replace('#include <string>','#include <cstdint>\n#include <string>',1))
  gui="--with-gui=qt5" if qt else "--without-gui"
  if run(f"./autogen.sh && ./configure {gui} --disable-bench --with-incompatible-bdb",False):return False
- targets="qt/omnicore-qt qt/test/test_omnicore-qt" if qt else ('omnicored test/test_bitcoin' if pr in (874,880) else 'omnicored')
+ targets="qt/omnicore-qt qt/test/test_omnicore-qt" if qt else ('omnicored test/test_omnicore' if pr in (874,880) else 'omnicored')
  return run(f'make -j"$(nproc)" -C src {targets}',False)==0
 
 def cargo_tests(crate):
@@ -82,7 +82,7 @@ try:
    files=(["src/omnicore/test/persistence_load_tests.cpp","src/omnicore/test/rpc_audit_tests.cpp","src/omnicore/test/rpctxobject_tests.cpp","src/omnicore/test/snapshot_tests.cpp"]
           if pr==874 else ["src/omnicore/test/privatetransfer_carrier_tests.cpp"])
    suites=boost(files)
-   run(f"./src/test/test_bitcoin --run_test={suites} --log_level=test_suite")
+   run(f"./src/test/test_omnicore --run_test={suites} --log_level=test_suite")
    if pr==880:
     if run("cargo build --locked --manifest-path rust/Cargo.toml -p mastercoin-private-sender --bin mcpt-gen",False)==0:
      run('python3 test/functional/test_runner.py -j2 --combinedlogslen=200 omni_privatetransfer.py',env={"MCPT_GEN":str(repo/"rust/target/debug/mcpt-gen")})
