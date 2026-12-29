@@ -43,7 +43,7 @@ permissions:
 
 jobs:
   run-qa-suite:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - name: Install Rust stable
@@ -201,7 +201,7 @@ jobs:
           print(json.dumps(manifest, indent=2, sort_keys=True))
           PY
 
-          sha256sum manifest.json suite.log > SHA256SUMS
+          shasum -a 256 manifest.json suite.log > SHA256SUMS
           if [ "${MAIN_RC}" -ne 0 ] || [ "${IGNORED_RC}" -ne 0 ]; then
             echo "Suite failed: MAIN_RC=${MAIN_RC} IGNORED_RC=${IGNORED_RC}" >&2
             exit 1
