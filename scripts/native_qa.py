@@ -62,7 +62,38 @@ try:
  actual=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
  assert actual==sha,(actual,sha)
  write(f"Exact head SHA: {sha}\n")
- if pr==1029:
+ if pr==880:
+  patch=root/"runner/patches/880-test-fix.patch"
+  commit="b64662a82c033ccde1c6935d4566beca0e7f75b8"
+  if sha!="def5a3848a10ea66498818637bfddadcc2b9e684":
+   raise RuntimeError("unexpected head for patched test")
+  rc=run("git -c user.name='QA runner' -c user.email='qa@localhost' am "+str(patch),False)
+  if rc:raise RuntimeError("patch did not apply")
+  tree=subprocess.check_output(["git","rev-parse","HEAD^{tree}"],cwd=repo,text=True).strip()
+  write("Patched tree: "+tree+"\n")
+  if tree!="63f689ab3b66c39d44965ac681d6f17c25ad4319":raise RuntimeError("patched tree mismatch: "+tree)
+  targets="omnicored omnicore-cli"
+  deps="build-essential libtool autotools-dev automake pkg-config bsdmainutils python3 libevent-dev libboost-dev libsqlite3-dev libdb5.3++-dev"
+  setup=("sudo rm -f /etc/apt/sources.list.d/microsoft* ; "
+         "sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y "+deps)
+  ok=run(setup,False)==0
+  ph=repo/"src/omnicore/parsing.h"
+  ps=ph.read_text()
+  if '#include <cstdint>' not in ps:ph.write_text('#include <cstdint>\n'+ps)
+  ok=ok and run("./autogen.sh && ./configure --without-gui --disable-bench --with-incompatible-bdb",False)==0
+  ok=ok and run(f'make -j"$(nproc)" -C src {targets}',False)==0
+  if ok:
+   run("./src/omnicored -version | head -n 1",False)
+   run("sha256sum ./src/omnicored ./src/omnicore-cli",False)
+   run("python3 test/functional/omni_privatepool_cli.py --tmpdir=/tmp/omni-privatepool-880")
+   td=Path("/tmp/omni-privatepool-880/node0/regtest/test_framework.log")
+   dbg=Path("/tmp/omni-privatepool-880/node0/regtest/debug.log")
+   for f in (td,dbg):
+    if f.exists():
+     write("\n===== "+str(f)+" =====\n")
+     write(f.read_text(errors="replace")[-60000:])
+   run("strip ./src/omnicored ./src/omnicore-cli && tar -czf ../bundle/binaries.tar.gz -C ./src omnicored omnicore-cli && cp config.ini ../bundle/config.ini",True)
+ elif pr==1029:
   cargo_tests("mastercoin-indexer")
   if native():
    if run("cargo build --locked --manifest-path rust/Cargo.toml -p mastercoin-indexer -p mastercoin-escrow --bins",False)==0:

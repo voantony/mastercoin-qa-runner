@@ -1,0 +1,41 @@
+From b64662a82c033ccde1c6935d4566beca0e7f75b8 Mon Sep 17 00:00:00 2001
+X-Parent-SHA: def5a3848a10ea66498818637bfddadcc2b9e684
+From: Antony Vo <5393347+voantony@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 11:50:09 -0500
+Subject: [PATCH] test: mine to a fixed regtest address in private-pool CLI
+ test
+
+The test only needs a few blocks to initialise the Omni layer. Mining to a fixed regtest address removes the wallet dependency and avoids the multiple-wallet RPC error.
+
+Signed-off-by: Antony Vo <5393347+voantony@users.noreply.github.com>
+---
+ test/functional/omni_privatepool_cli.py | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
+
+diff --git a/test/functional/omni_privatepool_cli.py b/test/functional/omni_privatepool_cli.py
+index e85ba54..3e14651 100644
+--- a/test/functional/omni_privatepool_cli.py
++++ b/test/functional/omni_privatepool_cli.py
+@@ -29,16 +29,14 @@ class OmniPrivatePoolCliTest(BitcoinTestFramework):
+         self.setup_clean_chain = True
+ 
+     def skip_test_if_missing_module(self):
+-        self.skip_if_no_wallet()
+         self.skip_if_no_cli()
+ 
+     def run_test(self):
+         node = self.nodes[0]
+ 
+-        # A wallet is needed only to mine a few blocks so the Omni
+-        # layer is fully initialised before the calls under test.
+-        node.createwallet(wallet_name="w0", descriptors=True)
+-        self.generatetoaddress(node, 5, node.getnewaddress())
++        # Mine a few blocks so the Omni layer is fully initialised
++        # before the calls under test.
++        self.generatetoaddress(node, 5, 'mneYUmWYsuk7kySiURxCi3AGxrAqZxLgPZ')
+ 
+         self.log.info("Python proxy baseline (empty pool)")
+         info_proxy = node.omni_getprivatepoolinfo(1)
+-- 
+2.47.3
+
