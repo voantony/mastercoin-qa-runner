@@ -83,7 +83,7 @@ jobs:
           BIN=/tmp/bitcoin-core/bitcoin-24.1/bin
           "$BIN/bitcoind" -regtest -datadir=/tmp/bitvm-regtest -daemon -server=1 \
             -listen=0 -connect=0 -dnsseed=0 -discover=0 -listenonion=0 \
-            -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 -fallbackfee=0.0002
+            -txindex=1 -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 -fallbackfee=0.0002
           ready=0
           for _ in $(seq 1 60); do
             if "$BIN/bitcoin-cli" -regtest -datadir=/tmp/bitvm-regtest getblockchaininfo >/dev/null 2>&1; then
