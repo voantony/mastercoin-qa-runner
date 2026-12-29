@@ -41,7 +41,7 @@ def native(qt=False):
   p.write_text(s.replace('#include <string>','#include <cstdint>\n#include <string>',1))
  gui="--with-gui=qt5" if qt else "--without-gui"
  if run(f"./autogen.sh && ./configure {gui} --disable-bench --with-incompatible-bdb",False):return False
- targets="qt/omnicore-qt qt/test/test_omnicore-qt" if qt else ('omnicored test/test_omnicore' if pr in (874,880) else 'omnicored')
+ targets="qt/omnicore-qt qt/test/test_omnicore-qt" if qt else ('omnicored omnicore-cli test/test_omnicore' if pr==1061 else 'omnicored test/test_omnicore' if pr in (874,880) else 'omnicored')
  return run(f'make -j"$(nproc)" -C src {targets}',False)==0
 
 def cargo_tests(crate):
@@ -62,7 +62,27 @@ try:
  actual=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
  assert actual==sha,(actual,sha)
  write(f"Exact head SHA: {sha}\n")
- if pr==1029:
+ if pr==1061:
+  if sha!="6468265cefe650a908e034dd04cd02421c6d1891":raise RuntimeError("unexpected head for #1061")
+  run("cargo test --locked --manifest-path rust/Cargo.toml -p mastercoin-wire -p mastercoin-indexer --no-fail-fast")
+  if native():
+   run("git status --porcelain --untracked-files=no",False)
+   run("sha256sum ./src/omnicored ./src/omnicore-cli ./src/test/test_omnicore",False)
+   before=len(log.read_text(errors="replace"))
+   rc=run("./src/test/test_omnicore --run_test=omnicore_freeze_unfreeze_receiver_tests --log_level=test_suite --report_level=short")
+   unit=log.read_text(errors="replace")[before:].split("\n",1)[-1]
+   if rc==0 and ("omnicore_freeze_unfreeze_receiver_tests" not in unit or "No errors detected" not in unit):
+    write("\nNative unit suite did not report successful completion.\n")
+    results.append(dict(command="verify native unit suite",exit_code=1,test=False))
+   before=len(log.read_text(errors="replace"))
+   rc=run('python3 test/functional/omni_freeze_class_b.py --tmpdir=/tmp/omni-freeze-class-b-1061')
+   fun=log.read_text(errors="replace")[before:]
+   if rc==0 and ("Tests successful" not in fun or re.search(r"Test Skipped",fun,re.I)):
+    write("\nFunctional test did not report successful completion.\n")
+    results.append(dict(command="verify functional test",exit_code=1,test=False))
+   if subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()!=sha or subprocess.check_output(["git","status","--porcelain","--untracked-files=no"],cwd=repo,text=True).strip():
+    results.append(dict(command="verify unchanged exact head",exit_code=1,test=False))
+ elif pr==1029:
   cargo_tests("mastercoin-indexer")
   if native():
    if run("cargo build --locked --manifest-path rust/Cargo.toml -p mastercoin-indexer -p mastercoin-escrow --bins",False)==0:
@@ -77,7 +97,7 @@ try:
    run("cargo build --locked --manifest-path rust/Cargo.toml -p mastercoin-wasm --target wasm32-unknown-unknown",True)
  elif pr==984:
   run("python3 -m unittest -v contrib/mastercoin/tools/tests/test_signet_pq_try_it.py")
- elif pr in (874,880):
+ elif pr in (874,880,1061):
   if native():
    files=(["src/omnicore/test/persistence_load_tests.cpp","src/omnicore/test/rpc_audit_tests.cpp","src/omnicore/test/rpctxobject_tests.cpp","src/omnicore/test/snapshot_tests.cpp"]
           if pr==874 else ["src/omnicore/test/privatetransfer_carrier_tests.cpp"])
