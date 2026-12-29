@@ -41,7 +41,7 @@ def native(qt=False):
   p.write_text(s.replace('#include <string>','#include <cstdint>\n#include <string>',1))
  gui="--with-gui=qt5" if qt else "--without-gui"
  if run(f"./autogen.sh && ./configure {gui} --disable-bench --with-incompatible-bdb",False):return False
- targets="qt/omnicore-qt qt/test/test_omnicore-qt" if qt else ('omnicored test/test_omnicore' if pr in (874,880) else 'omnicored')
+ targets="qt/omnicore-qt qt/test/test_omnicore-qt" if qt else ('omnicored test/test_omnicore' if pr in (874,880) else 'omnicored omnicore-cli' if pr==1062 else 'omnicored')
  return run(f'make -j"$(nproc)" -C src {targets}',False)==0
 
 def cargo_tests(crate):
@@ -62,7 +62,28 @@ try:
  actual=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
  assert actual==sha,(actual,sha)
  write(f"Exact head SHA: {sha}\n")
- if pr==1029:
+ if pr==1062:
+  if sha!="f2e090a671bf8aff4fe967395c7ef42855c76f01":raise RuntimeError("unexpected head for #1062")
+  if native():
+   run("git status --porcelain --untracked-files=no",False)
+   run("./src/omnicored -version | head -n 1",False)
+   run("sha256sum ./src/omnicored ./src/omnicore-cli",False)
+   for t in ["omni_getcoin_undo.py","omni_getcoin_txindex.py","omni_reorg.py","omni_snapshot.py"]:
+    name=t[:-3]
+    d="/tmp/qa-1062-"+name
+    before=len(log.read_text(errors="replace"))
+    rc=run(f"python3 -u test/functional/{t} --tmpdir={d}")
+    fun=log.read_text(errors="replace")[before:]
+    if rc==0 and ("Tests successful" not in fun or re.search(r"Test Skipped",fun,re.I)):
+     counts_skipped=bool(re.search(r"Test Skipped",fun,re.I))
+     write(f"\n{t} did not report successful completion.\n")
+     if counts_skipped:
+      results[-1]["skipped"]=True
+     results.append(dict(command="verify "+t,exit_code=1,test=False))
+   final=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
+   if final!=sha:
+    results.append(dict(command="verify unchanged exact head",exit_code=1,test=False))
+ elif pr==1029:
   cargo_tests("mastercoin-indexer")
   if native():
    if run("cargo build --locked --manifest-path rust/Cargo.toml -p mastercoin-indexer -p mastercoin-escrow --bins",False)==0:
@@ -102,10 +123,12 @@ counts=dict(passed=0,failed=0,ignored=0)
 text=log.read_text(errors="replace")
 for r in results:
  if r["command"].startswith("cargo test "):continue
- if r["test"]:
+ if r.get("skipped"):pass
+ elif r["test"]:
   counts["passed" if r["exit_code"]==0 else "failed"]+=1
  elif r["exit_code"]:
   counts["failed"]+=1
+counts["ignored"]+=sum(1 for r in results if r.get("skipped") and r["exit_code"]==0)
 for m in re.finditer(r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;",text):
  counts["passed"]+=int(m.group(1));counts["failed"]+=int(m.group(2));counts["ignored"]+=int(m.group(3))
 
