@@ -63,7 +63,7 @@ try:
  assert actual==sha,(actual,sha)
  write(f"Exact head SHA: {sha}\n")
  if pr==1062:
-  if sha!="0522d0ced919ebc4e78505dee428f170063763c2":raise RuntimeError("unexpected head for #1062")
+  if sha!="8c1f995b28fd7a8a6c3693a2d002d3669ed7cac2":raise RuntimeError("unexpected head for #1062")
   if native():
    run("git status --porcelain --untracked-files=no",False)
    run("./src/omnicored -version | head -n 1",False)
