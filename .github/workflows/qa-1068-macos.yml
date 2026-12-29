@@ -1,0 +1,28 @@
+name: QA PR 1068 macOS refund test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mastercoin-MSC/mastercoin-core
+          ref: 37ed0b592931e044994e149b4f5a1f4823ab0f57
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run refund confirmation tests
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "37ed0b592931e044994e149b4f5a1f4823ab0f57"
+          uname -a
+          cargo test --locked --manifest-path rust/Cargo.toml -p mastercoin-swap --test swap_c3_refund_confirmation
+          for i in 1 2 3; do
+            cargo test --locked --manifest-path rust/Cargo.toml -p mastercoin-swap --test swap_c3_refund_confirmation
+          done
