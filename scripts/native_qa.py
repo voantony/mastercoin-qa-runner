@@ -71,7 +71,7 @@ try:
    before=len(log.read_text(errors="replace"))
    rc=run("./src/test/test_omnicore --run_test=omnicore_freeze_unfreeze_receiver_tests --log_level=test_suite --report_level=short")
    unit=log.read_text(errors="replace")[before:].split("\n",1)[-1]
-   if rc==0 and ("omnicore_freeze_unfreeze_receiver_tests" not in unit or "No errors detected" not in unit):
+   if rc==0 and ("Entering test suite" not in unit or "Leaving test suite" not in unit or "freeze_unfreeze_receiver_tests.cpp" not in unit or "has passed with" not in unit or not re.search(r"[1-9][0-9]* test cases out of [0-9]+ passed",unit)):
     write("\nNative unit suite did not report successful completion.\n")
     results.append(dict(command="verify native unit suite",exit_code=1,test=False))
    before=len(log.read_text(errors="replace"))
