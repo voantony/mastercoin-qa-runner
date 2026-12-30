@@ -63,12 +63,12 @@ try:
  assert actual==sha,(actual,sha)
  write(f"Exact head SHA: {sha}\n")
  if pr==1062:
-  if sha!="f735ffca99e9603fd7d6d109c42fdaf775cfebc6":raise RuntimeError("unexpected head for #1062")
+  if sha!="9bb4e02637318ab322c5c604c152fcb308ba62b3":raise RuntimeError("unexpected head for #1062")
   if native():
    run("git status --porcelain --untracked-files=no",False)
    run("./src/omnicored -version | head -n 1",False)
    run("sha256sum ./src/omnicored ./src/omnicore-cli",False)
-   for t in ["omni_getcoin_undo.py","omni_getcoin_txindex.py","omni_reorg.py","omni_peg_reorg.py","omni_snapshot.py","omni_fast_sync_snapshot.py"]:
+   for t in ["omni_coinscache_bound.py","omni_getcoin_undo.py","omni_getcoin_txindex.py","omni_reorg.py","omni_peg_reorg.py","omni_snapshot.py","omni_fast_sync_snapshot.py"]:
     name=t[:-3]
     d="/tmp/qa-1062-"+name
     before=len(log.read_text(errors="replace"))
