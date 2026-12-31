@@ -1,3 +1,4 @@
+import { createRequire } from 'module';
 import { chromium } from '/tmp/dv-browser/node_modules/playwright/index.mjs';
 import fs from 'fs';
 import http from 'http';
@@ -7,6 +8,7 @@ import crypto from 'crypto';
 import { execFileSync } from 'child_process';
 
 const repo=process.argv[2], out=process.argv[3];
+const D=createRequire(import.meta.url)(path.join(repo,'web/home-services-demo/docvault.js'));
 const root=path.join(repo,'web/home-services-demo');
 const fx=JSON.parse(fs.readFileSync(path.join(root,'test/fixture_regtest_tx.json'),'utf8'));
 const results=[],errors=[];
@@ -34,7 +36,7 @@ try{
  await page.route('https://signet-api.mastercoin.org/**',async route=>{
    if(mode==='missing')return route.fulfill({status:404,headers:{'Access-Control-Allow-Origin':'*'},body:'{}'});
    return route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},
-     body:JSON.stringify({raw_hex:fx.tx_hex,confirmations:mode==='unconfirmed'?0:1})});
+     body:JSON.stringify({confirmations:mode==='unconfirmed'?0:1,outputs:D.txOutputScripts(D.hexToBytes(fx.tx_hex)).map((s,n)=>({n,scriptpubkey:D.bytesToHex(s)}))})});
  });
  const file={name:'document.txt',mimeType:'text/plain',buffer:Buffer.from('Mastercoin home-services document vault regtest proof\n')};
  await page.goto(url);
