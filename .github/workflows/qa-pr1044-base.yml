@@ -1,0 +1,32 @@
+name: Recover PR 1044 base regression evidence
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Run base and fixed regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init target-repo
+          cd target-repo
+          git remote add origin https://github.com/mastercoin-MSC/mastercoin-core.git
+          git fetch --depth 1 origin dc9c92cc56fb3255c0aee8c59cef60ae15d0147c b3b5a04bc4068620e85876ca8b7de702377ca266
+          python3 -u ../runner/scripts/pr1044_base_regression.py 2>&1 | tee ../pr1044.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr1044-base-regression
+          path: pr1044.log
+          retention-days: 14
