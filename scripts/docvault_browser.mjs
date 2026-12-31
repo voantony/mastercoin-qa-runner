@@ -56,7 +56,6 @@ try{
    const txt=await page.locator('#out-commit').innerText();
    const [dl]=await Promise.all([page.waitForEvent('download'),page.click('#btn-receipt')]);
    const receipt=JSON.parse(fs.readFileSync(await dl.path(),'utf8'));
-   const expected=JSON.parse(execFileSync('python3',[path.join(repo,'contrib/mastercoin/tools/doc_vault_anchor.py'),'commit','--file','/tmp/dv-document.txt'],{encoding:'utf8'}));
    assert.equal(receipt.file_sha256,crypto.createHash('sha256').update(file.buffer).digest('hex'));
    const py=execFileSync('python3',['-c',
     "import sys,json;sys.path.insert(0,sys.argv[1]);import doc_vault_anchor as d;from pathlib import Path;print(json.dumps(d.commit_for(Path('/tmp/dv-document.txt').read_bytes(),bytes.fromhex(sys.argv[2]),1)))",

@@ -1,0 +1,55 @@
+name: Document vault browser-only QA
+on:
+  workflow_dispatch:
+    inputs:
+      head_sha:
+        description: Exact head SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PR_NUM: '1115'
+      HEAD_SHA: ${{ inputs.head_sha }}
+      BROWSER_ONLY: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa-bundle-pr1115-5a7e7f4256eab38122bc98231220ca402c2d6b85
+          run-id: 52880165819
+          github-token: ${{ github.token }}
+          path: previous-fixture
+      - name: Checkout exact head and verify previous fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init target-repo
+          git -C target-repo fetch --depth 1 https://github.com/mastercoin-MSC/mastercoin-core.git "$HEAD_SHA"
+          git -C target-repo checkout --detach "$HEAD_SHA"
+          python3 - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          p=Path('previous-fixture')
+          m=json.loads((p/'manifest.json').read_text())
+          assert m['head_sha']==os.environ['HEAD_SHA']
+          assert m['log_sha256']==hashlib.sha256((p/'suite.log').read_bytes()).hexdigest()
+          assert '=== EXIT 0: python3 -u contrib/mastercoin/tools/regtest_doc_vault_e2e.py' in (p/'suite.log').read_text()
+          f=json.loads((p/'fixture_regtest_tx.json').read_text())
+          print('Fixture txid:',f['txid'])
+          PY
+      - name: Run browser checks
+        run: python3 -u runner/scripts/docvault_qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: docvault-browser-pr1115
+          path: bundle/
+          retention-days: 14

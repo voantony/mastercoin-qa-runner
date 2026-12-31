@@ -58,6 +58,7 @@ def boost(files):
  if not names:raise RuntimeError("No Boost test suites found")
  return ",".join(names)
 
+class BrowserOnlyDone(Exception):pass
 try:
  actual=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
  assert actual==sha,(actual,sha)
@@ -65,6 +66,16 @@ try:
  if pr==1115:
   import concurrent.futures
   # Build the two independent components on the same runner sequentially to keep logs ordered.
+  if os.environ.get("BROWSER_ONLY") == "true":
+   import urllib.request,zipfile,io
+   # Restore the fixture recorded by the successful regtest run on this exact head.
+   import shutil
+   shutil.copy2(Path(os.environ["GITHUB_WORKSPACE"])/"previous-fixture"/"fixture_regtest_tx.json",repo/"web/home-services-demo/test/fixture_regtest_tx.json")
+   setup="mkdir -p /tmp/dv-browser && cd /tmp/dv-browser && npm init -y && npm install --no-audit --no-fund playwright@1.56.1 && ./node_modules/.bin/playwright install --with-deps chromium"
+   if run(setup,False)==0:
+    Path('/tmp/dv-document.txt').write_bytes(b"Mastercoin home-services document vault regtest proof\n")
+    run(f"node {root}/runner/scripts/docvault_browser.mjs {repo} {bundle}")
+   raise BrowserOnlyDone()
   ok=native()
   rb=run("cargo build --locked --manifest-path rust/Cargo.toml -p mastercoin-tx --bin mastercoin-tx",False)
   if ok and rb==0:
@@ -82,6 +93,8 @@ try:
    shutil.copy2(fx,bundle/'fixture_regtest_tx.json')
  else:
   raise RuntimeError(f"unsupported PR {pr}")
+except BrowserOnlyDone:
+ pass
 except Exception as e:
  write(f"\nRunner error: {e!r}\n")
  results.append(dict(command="runner",exit_code=1,test=False))
